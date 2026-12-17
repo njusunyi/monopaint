@@ -680,8 +680,7 @@ public final class PaintActivity extends Activity implements ControlHost {
     /** Opens settings for the selected tool beside its toolbar button. */
     PopupWindow showToolSettings() {
         closePagePanel(); dismiss(toolPicker); closePaletteEditor();
-        View anchor = toolbar.selectionButtons.get(toolbar.selectedKey());
-        ToolSettingsPanel panel = new ToolSettingsPanel(this, anchor == null ? toolbar.toolRail : anchor);
+        ToolSettingsPanel panel = new ToolSettingsPanel(this, toolbar.toolAnchor());
         panel.show(); return panel.popup;
     }
     void showLayers(ToolButton anchor) {
@@ -704,12 +703,13 @@ public final class PaintActivity extends Activity implements ControlHost {
     AlertDialog appSettings() { closePagePanel(); return new AppSettingsDialog(this).dialog; }
 
     private void fileMenu(View anchor) {
-        String[] names = {"New painting", "Open painting", "Save painting as…", "Import image…", "Export PNG…", "Fullscreen…", "Settings"};
+        String[] names = {"New painting", "Open painting", "Save painting as…", "Import image…", "Export PNG…",
+                pad.viewport.flipped ? "Restore canvas view" : "Flip canvas", "Fullscreen…", "Settings"};
         int[] icons = {R.drawable.ic_new, R.drawable.ic_open, R.drawable.ic_save, R.drawable.ic_import, R.drawable.ic_export,
-                R.drawable.ic_zoom, R.drawable.ic_settings};
+                R.drawable.ic_flip, R.drawable.ic_zoom, R.drawable.ic_settings};
         Runnable[] actions = {() -> settleChanges("starting a new painting", this::startNewDrawing),
                 () -> settleChanges("opening another painting", this::openDrawing), this::saveDrawingAs, this::importImage,
-                this::exportPng, () -> fullscreen.showModes(), this::appSettings};
+                this::exportPng, pad::flipCanvas, () -> fullscreen.showModes(), this::appSettings};
         menu(anchor, names, icons, actions);
     }
     /** A list of labeled rows below the hamburger; tapping one closes the list and runs its action. */
@@ -924,6 +924,8 @@ public final class PaintActivity extends Activity implements ControlHost {
     }
     /** Saves the current color, modes and tools. */
     void saveToolState() {
+        if (library.current().tool != ToolSettings.Tool.LIQUIFY && pad != null && pad.document != null)
+            pad.document.endLiquify();
         // The Nomad's side refresh can reuse Android's last surface without an
         // app redraw. Commit the final marker once rapid color taps have settled.
         shadePicker.finishUpdate();

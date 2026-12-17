@@ -123,12 +123,14 @@ final class ToolButton extends Button {
         }
         if (caption != null) {
             markerPaint.setColor(Color.BLACK); markerPaint.setTextAlign(Paint.Align.CENTER);
-            markerPaint.setTextSize(dp(12)); markerPaint.setAntiAlias(true);
+            markerPaint.setTextSize(dp(presetId == null ? 12 : 14)); markerPaint.setAntiAlias(true);
+            markerPaint.setFakeBoldText(presetId != null);
             canvas.drawText(caption, getWidth()/2f, getHeight()-dp(7), markerPaint);
+            markerPaint.setFakeBoldText(false);
             markerPaint.setAntiAlias(false);
         }
         if (overlay != null) overlay.draw(canvas, this);
-        if (presetId != null) drawPresetDots(canvas);
+        if (presetId != null && caption == null) drawPresetDots(canvas);
         if (settingsArrow != null) {
             int x = getWidth()-dp(10), y = getHeight()/2;
             settingsArrow.setBounds(x-dp(8), y-dp(10), x+dp(8), y+dp(10)); settingsArrow.draw(canvas);

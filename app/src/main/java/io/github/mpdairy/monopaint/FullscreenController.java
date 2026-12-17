@@ -45,7 +45,8 @@ final class FullscreenController {
             @Override public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob) {
                 app.pad.removeOnLayoutChangeListener(this);
                 RectF now=Popups.bounds(app.root,app.pad);
-                app.pad.viewport.hold(scale,x+old.left-now.left,y+old.top-now.top);
+                float shift=app.pad.viewport.layoutShift(old.left,old.right,now.left,now.right);
+                app.pad.viewport.hold(scale,x+shift,y+old.top-now.top);
                 app.pad.canvasResized(); changing=false;
                 app.pad.post(() -> { if(app.book==source && app.pad.document==page)pageChanged(); });
             }

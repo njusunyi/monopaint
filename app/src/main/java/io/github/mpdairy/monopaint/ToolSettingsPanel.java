@@ -32,6 +32,8 @@ final class ToolSettingsPanel extends SidePanel {
     void render() {
         panel.removeAllViews();
         ToolSettings current = library().current();
+        if (SketchPresets.caption(presetId) != null)
+            panel.addView(SettingsForm.hintText(app, library().find(presetId).name));
         LinearLayout variants = ToolControls.variants(app, current, shapeChosen(),
                 head -> { library().selectHead(head); variantChosen(); },
                 pen -> { library().select(pen); variantChosen(); },
@@ -68,7 +70,10 @@ final class ToolSettingsPanel extends SidePanel {
     private LinearLayout actions() {
         LinearLayout actions = new LinearLayout(app); actions.setGravity(Gravity.END);
         Button save = new Button(app); save.setAllCaps(false); save.setBackgroundColor(Color.WHITE);
-        if (presetId.isEmpty()) { save.setText("Add to Toolbar"); save.setContentDescription("Add to Toolbar"); }
+        if (presetId.isEmpty()) {
+            String label = app.toolbar.workspace == null ? "Add to Toolbar" : "Add to All tools";
+            save.setText(label); save.setContentDescription(label);
+        }
         else {
             save.setContentDescription("Delete custom tool");
             save.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_trash, 0, 0, 0);

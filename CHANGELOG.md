@@ -6,6 +6,36 @@ with each change; when cutting a release, turn that section into
 
 ## 0.99 (Unreleased)
 
+- **Settings → Sketching workspace** puts your main pencils, erasers and canvas
+  controls on a compact toolbar. Five shading brushes share one button. Use
+  **All** for the palette and remaining tools. Pin or hide tools in Settings,
+  or turn off the workspace to return to the original layout.
+
+- **Flip canvas** beside Zoom or in the menu mirrors the view left to right
+  to check proportions. Draw while flipped and tap again to return. Saved
+  paintings and exports keep their original orientation.
+
+- **Settings → Install sketching presets** adds 13 labeled tools for portraits
+  and figure drawing, including a steady 2 px round fineliner for small faces.
+  Install again to add Soft, Hatch, Block, Coal and Hard while keeping your
+  edits. Hard erases completely on the current layer. Lift fades marks gradually.
+- Dry brushes, pencils and airbrushes remember **Opacity** for each preset.
+  Keep black selected and switch from linework to light shading, then lift
+  the pen and make another pass to deepen the shadows.
+
+- **Liquify** lets you nudge a line or reshape a contour on the current layer.
+  Drag in the direction you want the artwork to move. Tap the tool again to
+  change size, strength, softness or pen pressure. Repeated pushes use the
+  original artwork to keep thin lines crisp. Edges sharpen on pen lift, and
+  Undo reverses one drag.
+
+- The optional **MonoPaint Studio** preview installs beside MonoPaint and keeps
+  its drawings, settings and exports separate.
+- Freehand tools now have **Smoothing** for steadier lines and **Pressure
+  smoothing** for gentler changes in line weight. **Adapt to drawing speed**
+  lets quick strokes follow the pen more closely. Both sliders start at 0%
+  and are saved with your custom tools.
+
 - New **Lasso** tool: draw a loop around part of the current layer to pick it
   up, then drag inside it to move it, drag a corner dot to resize it, or drag
   the round knob to turn it. The knob turns with the piece, so it stays under

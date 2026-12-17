@@ -100,7 +100,7 @@ final class PressureStroke implements DrawingStroke {
             hitPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
         } else { hits = null; hitPaint = null; }
         paint.setColor(Color.BLACK); paint.setAntiAlias(sweep);
-        document.begin();
+        document.beginPaint(this.wet == null && !erasing && settings.isBrush() ? settings.opacity : 100);
         if (this.wet != null) this.wet.beginStroke();
     }
     void sample(float x, float y, float pressure) {

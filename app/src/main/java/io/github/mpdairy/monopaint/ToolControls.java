@@ -21,13 +21,32 @@ final class ToolControls {
             case BRUSH: case WATERCOLOR: case WET_WATERCOLOR: case FLAT_WASH: brush(form, current, textSize); break;
             case PENCIL: pencil(form, textSize); break;
             case ERASER: eraser(form, textSize); break;
+            case LIQUIFY:
+                form.hint("Drag to push the current layer. Use short strokes for small corrections.");
+                form.slider("Liquify diameter", s -> "Size\n" + s.maximum + " px", s -> 8,
+                        s -> ToolSettings.MAX_LIQUIFY_SIZE, s -> s.maximum, ToolSettings::size);
+                form.percent("Strength", s -> s.strength, ToolSettings::strength);
+                form.percent("Softness", s -> s.softness, ToolSettings::softness);
+                form.hint("Higher softness moves less near the edge.");
+                form.check("Pressure affects strength", s -> s.pressureResponse > 0,
+                        (s, enabled) -> s.pressureResponse(enabled ? 100 : 0));
+                return;
             case SOFTEN: soften(form, textSize); break;
             case AIRBRUSH: airbrush(form, textSize); break;
             case BRUSH_PEN: case WET_BRUSH_PEN: brushPen(form, current, textSize); break;
-            case FILL: fill(form, current); break;
-            case SHAPES: shapes(form, current); break;
+            case FILL: fill(form, current); return;
+            case SHAPES: shapes(form, current); return;
             default: throw new IllegalArgumentException("No controls for " + current.tool);
         }
+        if (current.isBrush() || current.tool == ToolSettings.Tool.PENCIL || current.tool == ToolSettings.Tool.AIRBRUSH) {
+            form.percent("Stroke opacity", "Opacity", s -> s.opacity, ToolSettings::opacity);
+            form.hint(current.isBrush() ? "For dry paint. Lift and draw again to deepen the shade."
+                    : "Lift and draw again to deepen the shade.");
+        }
+        form.percent("Stroke smoothing", "Smoothing", s -> s.smoothing, ToolSettings::smoothing);
+        form.check("Adapt to drawing speed", s -> s.adaptive, ToolSettings::adaptive);
+        form.hint("Smooth slow curves more and let fast strokes follow the tip.");
+        form.percent("Pressure smoothing", "Pressure smoothing", s -> s.pressureSmoothing, ToolSettings::pressureSmoothing);
     }
 
     private static void brush(SettingsForm form, ToolSettings current, float textSize) {

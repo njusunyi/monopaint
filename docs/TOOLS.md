@@ -15,6 +15,85 @@ Tap a tool to select it. Tap it again to open its settings.
 | <img src="icons/eraser.svg" width="24"><br>**Eraser** | Erases to reveal the layers below. A pen's eraser end or side button, if it has one, always uses this tool. |
 | <img src="icons/soften.svg" width="24"><br>**Blending stump** | Smudges shading in the direction you rub. |
 | <img src="icons/lasso.svg" width="24"><br>**Lasso** | Draw a loop around part of the current layer to pick it up. Drag inside it to move it, a corner dot to resize it (it keeps its proportions), or the round knob to turn it; turns settle on quarter turns. The knob turns with the piece, and sits just inside it when there's no room on screen. Tap outside it, or choose anything else, to put it down. Undo puts it back where it was. |
+| <img src="icons/liquify.svg" width="24"><br>**Liquify** | Drag to push the current layer. A tap leaves it unchanged. Undo reverses one drag. |
+
+### Liquify
+
+Start on the line you want to adjust and drag a short distance. For example,
+use a broad, soft push to reshape a jawline or a smaller one to lift an eyelid.
+**Size** is the diameter in page pixels. **Strength** sets how closely the
+artwork follows your pen. **Softness** makes the movement fade more gradually
+toward the edge. Turn on **Pressure affects strength** for gentler nudges
+with a light touch. The diameter stays fixed.
+
+Liquify works on dry artwork. Using it dries moving paint. Turn off the masking
+fluid tool first. Existing masking fluid still protects the pixels underneath.
+
+While you keep Liquify selected, repeated pushes on the same layer work from
+the original artwork. Fine edges sharpen when you lift the pen. Undo and Redo
+still work one drag at a time. You can change size or strength between drags.
+Switching tools, layers or pages, or leaving the app, ends the session and
+keeps the finished artwork. There is no extra step to apply changes.
+
+Stretching or compressing a shape can still change line thickness. To move
+a fine line more evenly, use a larger brush with lower softness and keep the
+line near the center.
+
+### Sketching workspace
+
+Turn on **Menu → Settings → Sketching workspace** for a compact toolbar.
+The first time, MonoPaint adds missing sketching presets without replacing
+your edits. Turn it off to return to the original toolbar and its saved order.
+
+- Tap **Shade** to pick up your last shading brush. Tap again for Shade, Soft,
+  Hatch, Block and Coal. Hold the group to adjust the current brush.
+- Tap **All** for the full tool list, palette and custom presets. Hold a tool
+  in the drawer to adjust its settings. New custom tools start in the drawer.
+- Under **Settings → Toolbar**, choose **Pin** for quick access, **Drawer**
+  for access through All, or **Hide** to leave a tool out of both. Pinned
+  shading brushes share a slot. Extra pins may make the toolbar scroll.
+
+### Portrait and figure presets
+
+Use **Menu → Settings → Install sketching presets** and scroll past the toolbar
+divider. Tap a preset again to adjust it. Hold and drag to reorder. Reinstalling
+only adds missing presets and keeps your changes. The tools share your current
+color and paint modes. Try black with opaque paint on a dry canvas.
+
+| Label | Use |
+|---|---|
+| HB | Light pencil for construction and gesture |
+| 2B | Everyday pencil for faces, figures and clothing |
+| 4B | Dark, narrow pencil for eyelids and hair strands |
+| 6B | Pressure-sensitive round brush for tapered hair and deep folds |
+| Fine | Round fineliner for small faces and figure contours. Both diameter sliders are 2 px for steady lines at any pressure. |
+| Shade | Tilt for broad graphite shading |
+| Blend | Gently soften transitions with the blending stump |
+| Lift | Soft eraser for lifting highlights |
+| Soft | Low-flow airbrush at 10% opacity for gentle shadows on skin |
+| Hatch | Fine pencil for parallel lines and crosshatching |
+| Block | Tilt a filbert brush at 25% opacity to lay in groups of shadows |
+| Coal | Broad, dark charcoal pencil at 65% opacity for hair and deep creases |
+| Hard | Erase completely on the current layer. Pressure adjusts the size from 6 to 48 px. |
+
+**Opacity** is saved separately for each dry brush, pencil and airbrush.
+You can leave black selected while switching between outlines and shading.
+Lift the pen to build a darker second pass. Airbrush **Flow** controls how
+quickly a pass reaches its opacity. Wet paint, masking fluid and erasing
+keep their own behavior. Hard reveals the layers below and respects masking
+fluid. Smooth brush edges can leave a softened outer edge.
+
+### Steadier strokes
+
+Tap a selected drawing brush or pencil again and scroll down to **Smoothing**. Try 30%
+for a steadier outline. Higher values smooth more wobble but can round corners
+and leave the ink farther behind the tip. **Adapt to drawing speed** reduces
+this delay on quick sweeps. Turn it off for the same smoothing at any speed.
+
+**Pressure smoothing** softens sudden changes in pen pressure independently
+of the path. Try 15% if line weight looks uneven. Both sliders start at 0%
+and are saved per tool, brush head and custom preset. **Smooth brush edges**
+in Settings affects pixel edges separately.
 
 ### Brush heads
 
@@ -74,6 +153,7 @@ airbrush and gradient fills paint as usual.
 | Item | What it does |
 |:-:|---|
 | <img src="icons/layers.svg" width="24"><br>**Layers** | Up to 8 layers per page. <img src="icons/layer_visible.svg" width="24"> shows or hides a layer. |
+| <img src="icons/flip.svg" width="24"><br>**Flip canvas** | Mirror all visible layers left to right to check proportions. Draw and zoom as usual. Tap again to return, or use **Menu → Restore canvas view**. Switching pages resets the view. Flipping leaves undo history, saved artwork and exports in their original orientation. |
 | <img src="icons/zoom.svg" width="24"><br>**Zoom** | Tap to lock/unlock pinch and pan. Quickly double-tap for 100% with the artwork back where the page began (an expanded page reaches under the bars), keeping the lock setting. |
 | <img src="icons/palette.svg" width="24"><br>**Palette** | Your saved swatches. |
 | **Custom tools** | **Add to Toolbar** saves a tool with its settings. |

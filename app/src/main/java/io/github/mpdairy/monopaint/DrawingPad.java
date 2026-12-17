@@ -79,6 +79,7 @@ final class DrawingPad extends View {
 
     // Strokes
     private DrawingStroke stroke;
+    private StrokeStabilizer stabilizer;
 
     // Wet paint
     WetWatercolor wet;
@@ -200,12 +201,15 @@ final class DrawingPad extends View {
         if (viewport.opening() && viewport.fitScale < 1 && homeOnScreen()) viewport.openActualSize(app.prefs.toolboxRight());
         float scale = viewport.scale();
         place(pageToView, scale, viewport.x, viewport.y);
+        // Reflect after rotation, scale and pan so the same detail stays in view.
+        // Leave homeToView unreflected: canvas expansion uses physical page edges.
+        if (viewport.flipped) pageToView.postScale(-1, 1, getWidth() / 2f, 0);
         pageToView.invert(viewToPage);
         unscaledPage = pageRotation == Surface.ROTATION_0 && pageToView.isIdentity();
         boolean wasScaled = viewportBitmap != null;
         // Keep one screen-sized raster and presenter throughout a pinch, including
         // its fitted endpoints. Changing format on each crossing stalls the gesture.
-        boolean scaled = navigating || viewport.zoom != 1 || scale != 1 || viewport.x != 0 || viewport.y != 0;
+        boolean scaled = viewport.flipped || navigating || viewport.zoom != 1 || scale != 1 || viewport.x != 0 || viewport.y != 0;
         if (viewportBitmap != null && (!scaled || viewportBitmap.bitmap.getWidth() != getWidth()
                 || viewportBitmap.bitmap.getHeight() != getHeight())) { viewportBitmap.close(); viewportBitmap = null; }
         if (scaled && viewportBitmap == null) viewportBitmap = new ViewportBitmap(getWidth(), getHeight());
@@ -248,13 +252,24 @@ final class DrawingPad extends View {
         viewport.gesture(factor, getWidth()/2f, getHeight()/2f, getWidth()/2f, getHeight()/2f);
         viewportChanged();
     }
+    /** Mirror only the live view. Page pixels, history and export orientation are unchanged. */
+    void flipCanvas() {
+        endNavigation();
+        viewport.flipped = !viewport.flipped;
+        viewportChanged();
+        app.toolbar.refreshFlip();
+    }
+    private void resetFlip() {
+        viewport.flipped = false;
+        app.toolbar.refreshFlip();
+    }
     void fitPage() { endNavigation(); viewport.reset(); viewportChanged(); }
     /** Reset scale and pan together, returning the artwork to where the page began. */
     void actualSize() { endNavigation(); viewport.actualSize(app.prefs.toolboxRight()); viewportChanged(); }
     /** Starts a new book from this page, or from a blank page when null. */
     void replace(ToneDocument replacement) {
         suspend();
-        viewport.reset();
+        resetFlip(); viewport.reset();
         document = replacement;
         if (document == null && getWidth() > 0 && getHeight() > 0) document = blankPage();
         app.book = document == null ? null : new DrawingBook(document); app.updatePages();
@@ -276,7 +291,7 @@ final class DrawingPad extends View {
         }
         boolean presented = false;
         try {
-            document = page; viewport.reset(); ensureDisplay(); updateViewport(); renderAll();
+            document = page; resetFlip(); viewport.reset(); ensureDisplay(); updateViewport(); renderAll();
             if (turn != null) {
                 try { presented = turn.present(presented()); }
                 catch (RuntimeException error) { Log.w(ProbeActivity.TAG, "Page update uses Android display", error); }
@@ -489,7 +504,11 @@ final class DrawingPad extends View {
         queueView(previewArea); previewArea.setEmpty();
     }
     /** Finishes the gesture, sets wet paint and releases the panel, e.g. before a panel covers the canvas. */
-    void suspend() { finishStroke(); dryWet(); disconnectDisplay(); }
+    void suspend() {
+        finishStroke();
+        if (document != null) document.endLiquify();
+        dryWet(); disconnectDisplay();
+    }
     private void flush(boolean force) {
         if (pending.isEmpty()) return;
         long elapsed = SystemClock.uptimeMillis() - lastPresent;
@@ -590,6 +609,9 @@ final class DrawingPad extends View {
                 || (event.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0;
         ToolSettings settings = penEraser ? app.library.builtin(ToolSettings.Tool.ERASER) : app.library.current();
         if (settings.tool == ToolSettings.Tool.LASSO) { beginLasso(event, index); return true; }
+        if (settings.tool == ToolSettings.Tool.LIQUIFY && fluid) {
+            app.message("Turn off masking fluid to use Liquify."); return false;
+        }
         boolean erasing = paint.eraseMode && settings.supportsEraseMode();
         // Brushes paint into a wet canvas; the brush pens, and brushes, shapes and fills in
         // watercolor mode, bring their own water, which on a dry canvas wets only where it lands.
@@ -611,6 +633,8 @@ final class DrawingPad extends View {
         if (settings.holdsInk() && !paint.transparentPaint && !erasing) paint.brushInk.load(gray);
         stroke = ToolStrokes.create(document, settings, gray, wet, paint.transparentPaint && !fluid, erasing, app.prefs.smoothEdges(),
                 settings.tool.flowing ? (settings.holdsInk() ? paint.brushInk : null) : watercolor ? paint.brushLoad : null);
+        if (settings.smoothing != 0 || settings.pressureSmoothing != 0)
+            stabilizer = new StrokeStabilizer(stroke, settings, pageScale());
         // Supernote encodes signed X degrees in ORIENTATION, Y in TILT.
         sampleEvent(event, index, -1);
         return true;
@@ -622,6 +646,10 @@ final class DrawingPad extends View {
     }
     /** A pen stroke, shape or fill drag is in progress. */
     boolean penActive() { return pointer != -1; }
+    /** In landscape the view's horizontal axis is the page's vertical axis. */
+    private boolean mirrorPageY() {
+        return pageRotation == Surface.ROTATION_90 || pageRotation == Surface.ROTATION_270;
+    }
     private void pagePoint(float x, float y) {
         samplePoint[0] = x; samplePoint[1] = y;
         if (!unscaledPage) viewToPage.mapPoints(samplePoint);
@@ -645,9 +673,15 @@ final class DrawingPad extends View {
         float tiltY = current ? physical.getAxisValue(MotionEvent.AXIS_TILT, source) : physical.getHistoricalAxisValue(MotionEvent.AXIS_TILT, source, history);
         pagePoint(x, y);
         // The page stays device-relative, as do Supernote's signed tilt-degree axes.
-        // Transform positions only; treating ORIENTATION as Android azimuth corrupts tilt.
+        // Treat ORIENTATION as signed tilt, not Android azimuth.
         if (landscapeTilt) { float panelX = tiltX; tiltX = -tiltY; tiltY = panelX; }
-        stroke.sample(samplePoint[0], samplePoint[1], pressure, tiltX, tiltY);
+        if (viewport.flipped) {
+            if (mirrorPageY()) tiltY = -tiltY;
+            else tiltX = -tiltX;
+        }
+        if (stabilizer == null) stroke.sample(samplePoint[0], samplePoint[1], pressure, tiltX, tiltY);
+        else stabilizer.sample(current ? event.getEventTime() : event.getHistoricalEventTime(history),
+                samplePoint[0], samplePoint[1], pressure, tiltX, tiltY);
     }
 
     /** Ends or cancels whatever gesture is running, committing finished work. */
@@ -683,9 +717,10 @@ final class DrawingPad extends View {
         cancelGradient();
         if (fill != null) {
             removeCallbacks(fillStep); fill.cancel(); fill = null;
-            renderDirty(); flush(true); app.toolbar.operationStatus.setText("");
+            renderDirty(); flush(true); app.toolbar.status("");
         }
         if (stroke == null) return;
+        if (stabilizer != null) { stabilizer.finish(); stabilizer = null; }
         boolean changed = stroke.finish(); stroke = null; pointer = -1;
         renderDirty(); flush(true); app.showBrushInk();
         getParent().requestDisallowInterceptTouchEvent(false);
@@ -919,7 +954,7 @@ final class DrawingPad extends View {
             if (fillGradient != ToolSettings.Gradient.FLAT) clearGradientGuide();
             fill = washing ? FloodFill.region(document, (int)fillStartX, (int)fillStartY, fillTolerance)
                     : new FloodFill(document, (int)fillStartX, (int)fillStartY, fillShade, fillTolerance);
-            app.toolbar.operationStatus.setText("Filling…"); post(fillStep);
+            app.toolbar.status("Filling…"); post(fillStep);
         } else {
             // Keep only the direction guide until the second color gesture begins.
             gradientWaiting = true; gradientReady = false; gradientCommit = false;
@@ -933,7 +968,7 @@ final class DrawingPad extends View {
         if (!advanceFor5ms(fill)) { postDelayed(fillStep, 1); return; }
         boolean changed = fill.finish();
         java.util.BitSet region = fill.region(); fill = null;
-        app.toolbar.operationStatus.setText("");
+        app.toolbar.status("");
         if (region != null) { wash(() -> WatercolorWash.pixels(wet, region, document.width, document.height, fillShade)); return; }
         renderDirty(); flush(true);
         if (changed) app.recovery();
@@ -992,7 +1027,7 @@ final class DrawingPad extends View {
         gradientCommit = true;
         if (!gradientReady) return;
         boolean changed = gradientFill.finish(); gradientFill = null; gradientSample = null; gradientCommit = false;
-        app.toolbar.operationStatus.setText("");
+        app.toolbar.status("");
         if (changed) app.recovery();
     }
     /** Discards a pending gradient and restores the color chosen before it. */
@@ -1002,7 +1037,7 @@ final class DrawingPad extends View {
         if (gradientFill != null) gradientFill.cancel();
         if (gradientWaiting) { gradientWaiting = false; clearGradientGuide(); }
         gradientFill = null; gradientSample = null; gradientReady = false; gradientCommit = false;
-        app.toolbar.operationStatus.setText(""); renderDirty(); flush(true);
+        app.toolbar.status(""); renderDirty(); flush(true);
         int original = fillOriginalGray;
         app.updateColorBar(() -> app.paint.gray = original);
         app.setEraseMode(fillShade == ToneDocument.ERASE);
@@ -1175,7 +1210,7 @@ final class DrawingPad extends View {
         // Submit the pen's outstanding pixels before adding more display work.
         if (budget == 0 || !pending.isEmpty()) { scheduleWet(16); return; }
         long start = System.nanoTime();
-        app.canvasGravity.apply(wet);
+        app.canvasGravity.apply(wet, viewport.flipped && !mirrorPageY(), viewport.flipped && mirrorPageY());
         int frame = wet.frame();
         long sliceStarted = SystemClock.uptimeMillis();
         wetChanged |= wet.advance(drawing, wetBudget.tiles(budget, drawing), budget / 2, drawing ? 96 : 192);

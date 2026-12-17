@@ -43,10 +43,10 @@ final class CanvasGravity {
     }
 
     /** Applies the current downhill direction to wet paint; strength grows with tilt, at most 1. */
-    void apply(WetWatercolor wet) {
+    void apply(WetWatercolor wet, boolean flipX, boolean flipY) {
         float length = (float)Math.hypot(x, y);
         if (!seeded || length <= FLAT) { wet.setGravity(0, 0); return; }
         float strength = Math.min(1, (length - FLAT) / (1 - FLAT)) / length;
-        wet.setGravity(x * strength, y * strength);
+        wet.setGravity((flipX ? -x : x) * strength, (flipY ? -y : y) * strength);
     }
 }

@@ -24,6 +24,18 @@ final class ViewportChecks {
         v.gesture(1,200,200,230,230);v.configure(700,1000,1000,1400);
         near(v.scale(),.5f);near(v.x,94);near(v.y,78);
         v.reset();v.configure(700,1000,1000,1400);near(v.scale(),.7f);
+        v=new CanvasViewport(); v.reset(); v.configure(1000,1400,1000,1400);
+        v.flipped=true;
+        near(v.normalX(150),850);
+        v.gesture(2,150,400,150,400);
+        near(v.x,-850); near((v.normalX(150)-v.x)/v.scale(),850);
+        v.gesture(1,150,400,220,420);
+        near(v.x,-920); near((v.normalX(220)-v.x)/v.scale(),850);
+        near(v.layoutShift(100,1100,0,1100),0);
+        near(v.layoutShift(0,1000,0,1100),100);
+        v.flipped=false; near(v.normalX(780),780); near((780-v.x)/v.scale(),850);
+        near(v.layoutShift(100,1100,0,1100),100);
+        System.out.println("PASS: horizontal flip, mirrored pinch focus, drag direction and fullscreen placement");
         System.out.println("PASS: zoom focus, two-finger translation, page bounds, 800% limit, actual percentage and fit reset");
     }
     private static void near(float actual,float wanted) {

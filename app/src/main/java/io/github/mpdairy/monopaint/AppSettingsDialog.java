@@ -56,8 +56,44 @@ final class AppSettingsDialog {
             simulate.setChecked(app.simulating());
             content.addView(simulate);
         }
-        label("Toolbar");
+        label("Portrait and figure drawing");
         LinearLayout toolsList = new LinearLayout(app); toolsList.setOrientation(LinearLayout.VERTICAL);
+        CheckBox sketch = new CheckBox(app);
+        sketch.setText("Sketching workspace");
+        sketch.setChecked(prefs.sketchWorkspace());
+        content.addView(sketch);
+        content.addView(SettingsForm.hintText(app,
+                "Adds missing sketching presets on first use. Turn off to return to your original toolbar."));
+        sketch.setOnCheckedChangeListener((button, enabled) -> {
+            try {
+                if (enabled && !prefs.triedSketchWorkspace()) app.library.installSketchPresets();
+                prefs.setSketchWorkspace(enabled);
+                app.toolbar.rebuildTools();
+                app.saveToolState();
+                renderToolbarSettings(toolsList);
+            } catch (IllegalStateException error) {
+                button.setChecked(false);
+                app.message(error.getMessage());
+            }
+        });
+        Button install = new Button(app);
+        install.setText("Install sketching presets");
+        install.setAllCaps(false);
+        content.addView(install);
+        content.addView(SettingsForm.hintText(app, "Adds missing sketching presets and keeps your edits."));
+        install.setOnClickListener(v -> {
+            try {
+                int added = app.library.installSketchPresets();
+                if (added > 0) {
+                    app.saveToolState();
+                    app.toolbar.rebuildTools();
+                    renderToolbarSettings(toolsList);
+                }
+                install.setText("Sketching presets installed");
+                install.setEnabled(false);
+            } catch (IllegalStateException error) { app.message(error.getMessage()); }
+        });
+        label("Toolbar");
         content.addView(toolsList); renderToolbarSettings(toolsList);
         SettingsForm.style(content, prefs.largeSettingsText());
         SettingsScroller scroll = new SettingsScroller(app, content);
@@ -86,6 +122,10 @@ final class AppSettingsDialog {
     /** One row per toolbar entry: visibility checkbox and move up/down buttons. */
     private void renderToolbarSettings(LinearLayout list) {
         list.removeAllViews();
+        if (app.toolbar.workspace != null) {
+            renderSketchSettings(list);
+            return;
+        }
         ArrayList<String> order = app.toolbar.toolbarOrder();
         for (int index = 0; index < order.size(); index++) {
             String key = order.get(index);
@@ -120,10 +160,51 @@ final class AppSettingsDialog {
         }
         SettingsForm.style(list, prefs.largeSettingsText());
     }
+    private void renderSketchSettings(LinearLayout list) {
+        list.addView(SettingsForm.hintText(app, "Pinned shading brushes share one button. Pinning extra tools may add scrolling."));
+        for (String key : app.toolbar.workspace.entries) {
+            LinearLayout row = new LinearLayout(app);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            String name = app.toolbar.toolName(key);
+            if (!key.startsWith("tool:") && SketchPresets.caption(key) == null)
+                name += " " + app.library.presetNumber(key);
+            TextView label = new TextView(app); label.setText(name);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            RadioGroup places = new RadioGroup(app);
+            places.setOrientation(LinearLayout.HORIZONTAL);
+            for (SketchWorkspace.Place place : SketchWorkspace.Place.values()) {
+                android.widget.RadioButton choice = new android.widget.RadioButton(app);
+                choice.setId(View.generateViewId());
+                String text = place == SketchWorkspace.Place.PINNED ? "Pin" :
+                        place == SketchWorkspace.Place.DRAWER ? "Drawer" : "Hide";
+                choice.setText(text); choice.setContentDescription(name + " · " + text);
+                choice.setTag(place);
+                places.addView(choice, new LinearLayout.LayoutParams(dp(place == SketchWorkspace.Place.DRAWER ? 116 : 90), dp(52)));
+                if (prefs.sketchPlace(key) == place) places.check(choice.getId());
+            }
+            places.setOnCheckedChangeListener((group, id) -> {
+                SketchWorkspace.Place next = (SketchWorkspace.Place) group.findViewById(id).getTag();
+                if (next == SketchWorkspace.Place.HIDDEN && app.toolbar.workspace.available.size() == 1) {
+                    for (int i = 0; i < group.getChildCount(); i++) {
+                        View old = group.getChildAt(i);
+                        if (old.getTag() == prefs.sketchPlace(key)) group.check(old.getId());
+                    }
+                    app.message("Keep at least one drawing tool available.");
+                    return;
+                }
+                prefs.setSketchPlace(key, next);
+                app.toolbar.rebuildTools(); app.saveToolState();
+            });
+            row.addView(places); list.addView(row);
+        }
+        SettingsForm.style(list, prefs.largeSettingsText());
+    }
+
     private String entryName(String key) {
         switch (key) {
             case Toolbar.LAYERS: return "Layers";
             case Toolbar.ZOOM: return "Zoom";
+            case Toolbar.FLIP: return "Flip canvas";
             case Toolbar.PALETTE: return "Palette";
             default: return app.library.builtin(ToolSettings.Tool.valueOf(key)).label();
         }
@@ -132,6 +213,7 @@ final class AppSettingsDialog {
         switch (key) {
             case Toolbar.LAYERS: return R.drawable.ic_layers;
             case Toolbar.ZOOM: return R.drawable.ic_zoom;
+            case Toolbar.FLIP: return R.drawable.ic_flip;
             case Toolbar.PALETTE: return R.drawable.ic_palette;
             default:
                 ToolSettings settings = app.library.builtin(ToolSettings.Tool.valueOf(key));

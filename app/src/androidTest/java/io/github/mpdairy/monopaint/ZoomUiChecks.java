@@ -101,6 +101,24 @@ final class ZoomUiChecks {
                     check(((View)get(get(activity,"toolbar"),"zoomButton")).getContentDescription().toString().contains(viewport.percent()+"%"),"Toolbar percentage updates during pinch");
                     check(Arrays.equals(before,doc.snapshot()),"Pinch and pan leave all artwork unchanged");
                     check(get(pad,"viewportBitmap")!=null,"Zoom uses a clipped screen raster");
+                    Matrix normal = new Matrix((Matrix)get(pad,"pageToView"));
+                    float[] originalPoint = {x-80,y};
+                    ((Matrix)get(pad,"viewToPage")).mapPoints(originalPoint);
+                    long revision = doc.revision();
+                    ((DrawingPad)pad).flipCanvas();
+                    float[] mirroredPoint = {x+80,y};
+                    ((Matrix)get(pad,"viewToPage")).mapPoints(mirroredPoint);
+                    check(Math.hypot(originalPoint[0]-mirroredPoint[0], originalPoint[1]-mirroredPoint[1]) < .01,
+                            "Mirrored pen coordinates follow the horizontal view axis in rotation "+quarter);
+                    check(doc.revision()==revision && viewport.flipped, "Flip changes only the view");
+                    set(pad,"penGuardUntil",0L);
+                    touch(activity,pad,MotionEvent.ACTION_DOWN,new int[]{0},new int[]{2},new float[]{x+80,y});
+                    touch(activity,pad,MotionEvent.ACTION_UP,new int[]{0},new int[]{2},new float[]{x+80,y});
+                    check(doc.tone((int)originalPoint[0],(int)originalPoint[1])<170,"Pen lands on the mirrored detail");
+                    check(doc.undo() && Arrays.equals(before,doc.snapshot()),"Undo mirrored mark without unflipping");
+                    call(pad,"renderDirty");
+                    ((DrawingPad)pad).flipCanvas();
+                    check(normal.equals(get(pad,"pageToView")) && !viewport.flipped, "Two flips restore the exact view");
                     Matrix inverse=(Matrix)get(pad,"viewToPage");float[] page={x,y};inverse.mapPoints(page);
                     set(pad,"penGuardUntil",0L);
                     touch(activity,pad,MotionEvent.ACTION_DOWN,new int[]{0},new int[]{2},new float[]{x,y});
@@ -319,9 +337,10 @@ final class ZoomUiChecks {
             for(int y=0;y<19;y++) for(int x=0;x<31;x++) {
                 int tone=(y*31+x)%256;source.setPixel(x,y,0xff000000|tone*0x010101);
             }
-            for(int turn=0;turn<4;turn++)for(float scale:new float[]{.7f,1,1.25f,2.13f,8}) {
+            for(boolean flip:new boolean[]{false,true}) for(int turn=0;turn<4;turn++)for(float scale:new float[]{.7f,1,1.25f,2.13f,8}) {
                 Matrix matrix=new Matrix();matrix.setRotate(turn*90);matrix.postScale(scale,scale);
                 matrix.postTranslate(turn==1||turn==2?95.35f:-2.35f,turn>=2?105.75f:3.75f);
+                if (flip) matrix.postScale(-1,1,64,0);
                 Matrix inverse=new Matrix();matrix.invert(inverse);target.update(source,matrix,null);
                 for(int y=0;y<128;y++) for(int x=0;x<128;x++) {
                     float[] p={x+.5f,y+.5f};inverse.mapPoints(p);

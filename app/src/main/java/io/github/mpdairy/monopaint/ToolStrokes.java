@@ -23,6 +23,7 @@ final class ToolStrokes {
                 // A hard eraser is a solid round stamp; softness needs per-dab fading.
                 if (settings.softness == 0) return new PressureStroke(document, settings, 255, wet, false, erasing, smooth);
                 return new ToolStroke(document, settings, gray, erasing);
+            case LIQUIFY: return new LiquifyStroke(document, settings);
             case PENCIL: case SOFTEN: case AIRBRUSH:
                 return new ToolStroke(document, settings, gray, erasing);
             default:

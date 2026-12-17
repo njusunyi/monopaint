@@ -36,6 +36,8 @@ final class ToneDocument {
     private boolean maskTarget;
     /** The layer {@link #tones} and {@link #alpha} belong to: the active one, or the mask during a masking gesture. */
     private Layer bound;
+    private LiquifySession liquify;
+    void endLiquify() { liquify = null; }
     private long revision;
     long revision() { return revision; }
     static final class Layer {
@@ -82,7 +84,7 @@ final class ToneDocument {
     private void bind(Layer layer) { bound=layer; tones=layer.tones; alpha=layer.alpha; }
     private void idle() { if(editing) throw new IllegalStateException("Finish the current gesture first"); }
     void selectLayer(int index) {
-        idle(); Layer layer=layers.get(index); if(active!=index)revision++;
+        idle(); Layer layer=layers.get(index); if(active!=index) { endLiquify(); revision++; }
         active=index; bind(layer);
     }
     /** Gestures from now on lay or, erasing, rub off masking fluid instead of painting the active layer. */
@@ -148,7 +150,7 @@ final class ToneDocument {
         StackState old=new StackState(this); layers.get(active).name=name; stackEdit(old);
     }
     private void stackEdit(StackState old) {
-        revision++;
+        endLiquify(); revision++;
         addEdit(new Edit(old,new StackState(this))); markAllDirty();
     }
     /** Add transparent paper around every layer without resampling existing pixels. */
@@ -272,11 +274,27 @@ final class ToneDocument {
         }
         return pixels;
     }
+    private int strokeOpacity = 100;
+    private float[][] sprayFlow;
     void begin() { begin(maskTarget); }
+    void beginPaint(int opacity) {
+        if (opacity < 0 || opacity > 100) throw new IllegalArgumentException("Invalid stroke opacity");
+        begin();
+        if (!maskTarget) strokeOpacity = opacity;
+    }
     /** Begins a gesture on the active layer, even while gestures lay masking fluid. */
     void beginLayer() { begin(false); }
-    private void begin(boolean fluid) {
+    LiquifySession beginLiquify() {
+        idle();
+        if (liquify == null) liquify = new LiquifySession(layers.get(active), width, height);
+        begin(false, true);
+        return liquify;
+    }
+    private void begin(boolean fluid) { begin(fluid, false); }
+    private void begin(boolean fluid, boolean pushing) {
         if (editing) throw new IllegalStateException("Finish the current gesture first");
+        strokeOpacity = 100;
+        if (!pushing) endLiquify();
         if(fluid) {
             if(mask==null) mask=new Layer("Masking fluid",true,paper(width,height),new byte[width*height]);
             bind(mask);
@@ -349,6 +367,7 @@ final class ToneDocument {
      * from an overlapping dab, so smooth strokes do not darken where stamps overlap.
      */
     private void cover(int x,int y,int gray,int coverage,int edge) {
+        if (strokeOpacity < 100) edge = (edge * strokeOpacity + 50) / 100;
         if(edge>=255) { setPixel(x,y,gray,coverage); return; }
         if(edge<=0||x<0||y<0||x>=width||y>=height) return;
         int base=strokeBasePixel(x,y),baseTone=base>>>8,baseAlpha=base&255,i=y*width+x;
@@ -372,6 +391,8 @@ final class ToneDocument {
     void pencilTone(int x,int y,int gray,float strength) { pencilTone(x,y,gray,strength,1); }
     /** @param depth how far from white toward {@code gray} this pixel's paper tooth can ever darken, across gestures */
     void pencilTone(int x,int y,int gray,float strength,float depth) {
+        if (strokeOpacity == 0) return;
+        if (strokeOpacity < 100) strength *= strokeOpacity / 100f;
         int base=strokeBaseTone(x,y),coverage=strokeBasePixel(x,y)&255;
         int target=Math.round(base+(gray-base)*strength),current=tone(x,y);
         if(gray<base) target=Math.max(target,Math.min(base,Math.round(255+(gray-255)*depth)));
@@ -384,6 +405,19 @@ final class ToneDocument {
     void sprayTone(int x,int y,int gray,float strength) {
         if(x<0||y<0||x>=width||y>=height||strength<=0) return;
         strength=Math.min(1,strength);
+        if (strokeOpacity < 100) {
+            if (strokeOpacity == 0) return;
+            // Build flow independently of the rounded layer pixels. Opacity caps
+            // the whole pass; many low-flow dabs can still build up to that cap.
+            if (sprayFlow == null) sprayFlow = new float[captured.length][];
+            int key = (y / TILE) * columns() + x / TILE;
+            if (sprayFlow[key] == null) sprayFlow[key] = new float[TILE * TILE];
+            float[] tile = sprayFlow[key];
+            int at = (y % TILE) * TILE + x % TILE;
+            tile[at] += strength * (1 - tile[at]);
+            cover(x, y, gray, 255, Math.round(tile[at] * 255));
+            return;
+        }
         int i=y*width+x,tone=tones[i]&255,coverage=alpha[i]&255;
         float a=strength*255+coverage*(1-strength);
         int result=Math.round((gray*strength*255+tone*coverage*(1-strength))/a);
@@ -450,7 +484,10 @@ final class ToneDocument {
         if(shield==255) return;
         if(shield>0) {
             // Only the unmasked share of the change reaches the paint the gesture found.
-            int base=strokeBasePixel(x,y),baseTone=base>>>8,baseAlpha=base&255;
+            // Consecutive pushes must not repeatedly blend away a partial shield.
+            int base = liquify == null ? strokeBasePixel(x,y)
+                    : ((liquify.original.tones[i] & 255) << 8) | (liquify.original.alpha[i] & 255);
+            int baseTone=base>>>8,baseAlpha=base&255;
             float t=1-shield/255f,a=baseAlpha+(coverage-baseAlpha)*t;
             float pigment=baseTone*baseAlpha+(gray*coverage-baseTone*baseAlpha)*t;
             coverage=Math.round(a); gray=coverage==0?255:Math.max(0,Math.min(255,Math.round(pigment/a)));
@@ -471,7 +508,7 @@ final class ToneDocument {
     void paintMask(int[] mask, int stride, int x, int y, int w, int h, int gray) {
         for (int row = 0; row < h; row++) for (int col = 0; col < w; col++) {
             int edge = mask[row * stride + col] >>> 24;
-            if (edge == 255) paintTone(x + col, y + row, gray);
+            if (edge == 255 && strokeOpacity == 100) paintTone(x + col, y + row, gray);
             else if (edge != 0) cover(x + col, y + row, gray, 255, edge);
         }
     }
@@ -520,6 +557,7 @@ final class ToneDocument {
     boolean finishContinuation() { return finish(true); }
     private boolean finish(boolean continuation) {
         if (!editing) return false;
+        sprayFlow = null;
         editing = false;lastBaseTile=null;lastBaseKey=-1;glazed.clear();
         ArrayList<TileEdit> tiles = new ArrayList<>();
         for (Map.Entry<Integer, byte[]> entry : before.entrySet()) {
@@ -583,6 +621,7 @@ final class ToneDocument {
         for (Map.Entry<Integer, byte[]> tile : before.entrySet()) {
             restoreTile(tile.getKey(), tile.getValue()); captured[tile.getKey()] = false;
         }
+        sprayFlow = null;
         before.clear(); lastBaseTile=null; lastBaseKey=-1; glazed.clear(); editing = false;
         bind(layers.get(active));
     }
@@ -592,6 +631,7 @@ final class ToneDocument {
     private boolean travel(ArrayDeque<Edit> source, ArrayDeque<Edit> target, boolean forward) {
         if (editing) throw new IllegalStateException("Finish the current gesture first");
         if (source.isEmpty()) return false;
+        if (liquify != null && !liquify.travel(forward)) endLiquify();
         Edit edit = source.removeLast();
         if(edit.layer==null) { (forward?edit.next:edit.previous).restore(this); revision++; markAllDirty(); }
         else {

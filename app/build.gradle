@@ -21,11 +21,17 @@ android {
     buildTypes {
         debug {
             // Device checks can run beside the user's app with their own library, private or shared.
-            if (project.hasProperty('isolatedChecks')) {
+            if (project.hasProperty('studioPreview')) {
+                applicationIdSuffix '.studio'
+                buildConfigField 'String', 'LIBRARY_FOLDER', '"MonoPaint Studio"'
+            } else if (project.hasProperty('isolatedChecks')) {
                 applicationIdSuffix '.checks'
                 buildConfigField 'String', 'LIBRARY_FOLDER', '"MonoPaint checks"'
             }
         }
+    }
+    if (project.hasProperty('studioPreview')) {
+        sourceSets.debug.res.srcDir 'src/studio/res'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8

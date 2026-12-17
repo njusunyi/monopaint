@@ -5,9 +5,130 @@ import java.util.Arrays;
 
 public final class ToolChecks {
     public static void main(String[] args) throws Exception {
+        sketchCollection(); sketchWorkspace(); strokeOpacity();
         gradientSettings(); presets(); favoriteIsolation(); favoriteNumbers(); flatHeight(); wideFlat(); customEdits(); presetDragOrder(); legacyPresets(); pressureResponse(); brushHeads(); tiltDirection(); sizeRanges(); fills(); tolerantFills(); softErase(); soften(); directionalBlend(); stumpStrength(); pencil(); brushPenMigration(); beforeLasso();
         System.out.println("PASS: preset CRUD/order/recall/persistence, brush pen and lasso migration, bounded four-connected fill/cancel, soft eraser falloff, unbiased soften/edges, logical pencil texture/cap");
     }
+    /** The Studio format immediately before opacity. Older fixtures build on these records. */
+    static byte[] beforeOpacity(ToolLibrary library) throws IOException {
+        java.io.DataInputStream in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(library.encode()));
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream out = new java.io.DataOutputStream(bytes);
+        in.readInt(); out.writeInt(0x5453504c);
+        byte[] record = new byte[78];
+        for (int i = 0; i < 27; i++) {
+            in.readFully(record); out.write(record); in.readUnsignedByte();
+        }
+        out.writeUTF(in.readUTF());
+        int count = in.readInt(); out.writeInt(count);
+        for (int i = 0; i < count; i++) {
+            out.writeUTF(in.readUTF()); out.writeUTF(in.readUTF());
+            in.readFully(record); out.write(record); in.readUnsignedByte();
+        }
+        check(in.read() == -1, "Complete pre-opacity fixture");
+        return bytes.toByteArray();
+    }
+
+    private static void strokeOpacity() throws IOException {
+        ToolLibrary library = new ToolLibrary();
+        library.installSketchPresets();
+        library.recall(SketchPresets.BLOCK.preset.id);
+        check(library.current().opacity == 25 && library.current().head == ToolSettings.Head.FILBERT, "Block preset");
+        library.edit(library.current().opacity(31).size(43));
+        ToolLibrary reopened = ToolLibrary.decode(library.encode());
+        check(reopened.current().opacity == 31 && reopened.builtin(ToolSettings.Tool.BRUSH).opacity == 100,
+                "Independent opacity after edits and restart");
+        ToolLibrary old = ToolLibrary.decode(beforeOpacity(library));
+        check(old.current().opacity == 100 && old.current().maximum == 43, "Legacy opacity and saved edits");
+        for (SketchPresets item : new SketchPresets[]{SketchPresets.SOFT, SketchPresets.HATCH,
+                SketchPresets.BLOCK, SketchPresets.CHARCOAL, SketchPresets.HARD}) old.remove(item.preset.id);
+        check(old.installSketchPresets() == 5 && old.presets().size() == 13, "Upgrade existing collection");
+
+        ToneDocument doc = new ToneDocument(20,20);
+        int[] solid = {0xff000000}, half = {0x80000000};
+        doc.beginPaint(25);
+        for (int i=0; i<20; i++) {
+            doc.paintMask(solid,1,10,10,1,1,0);
+            doc.paintMask(half,1,10,10,1,1,0);
+        }
+        check(doc.finish() && doc.opacity(10,10)==64 && doc.tone(10,10)==191, "One opacity per overlapping stroke");
+        doc.beginPaint(25); doc.paintMask(solid,1,10,10,1,1,0); doc.finish();
+        check(doc.opacity(10,10)==112 && doc.undo() && doc.opacity(10,10)==64, "New pass deepens and undo restores");
+        doc.beginPaint(0); doc.paintMask(solid,1,10,10,1,1,0); doc.pencilTone(10,10,0,1); doc.sprayTone(10,10,0,1);
+        check(!doc.finish(), "Zero opacity adds no marks or undo");
+        doc.beginPaint(65); doc.pencilTone(2,2,0,1); doc.pencilTone(2,2,0,1); doc.finish();
+        check(doc.opacity(2,2)==166, "Charcoal retains its cap");
+        doc.beginPaint(10);
+        for (int i=0; i<500; i++) doc.sprayTone(5,5,0,.02f);
+        check(doc.finish() && doc.opacity(5,5)==26, "Low flow builds up to the cap");
+        doc.beginPaint(10); doc.sprayTone(5,5,0,.02f);
+        check(doc.finish() && doc.opacity(5,5)==27, "Fresh flow starts with one coverage step");
+        doc.begin(); doc.paintTone(8,8,72); doc.finish(); doc.addLayer();
+        doc.begin(); doc.paintTone(8,8,0); doc.finish();
+        ToolSettings hard = SketchPresets.HARD.preset.settings;
+        check(hard.tool == ToolSettings.Tool.ERASER && hard.softness == 0 && hard.opacity == 100,
+                "Hard eraser uses full-strength erase mask");
+        doc.begin(); doc.eraseMask(solid,1,8,8,1,1);
+        check(doc.finish() && doc.opacity(8,8)==0 && doc.compositeTone(8,8)==72 && doc.undo()
+                && doc.opacity(8,8)==255, "Hard erase reveals lower layer and undoes");
+        System.out.println("PASS: opacity, flow, hard erasing and sketch collection upgrade");
+    }
+
+    private static void sketchWorkspace() throws IOException {
+        ToolLibrary library = new ToolLibrary();
+        library.installSketchPresets();
+        ToolLibrary.Preset mine = library.add("Study");
+        byte[] before = library.encode();
+        ToolSettings.Tool[] tools = {ToolSettings.Tool.BRUSH, ToolSettings.Tool.LASSO, ToolSettings.Tool.LIQUIFY};
+        String coal = SketchPresets.CHARCOAL.preset.id;
+        SketchWorkspace rail = new SketchWorkspace(library, tools, SketchWorkspace::defaultPlace, coal);
+        check(rail.pinned.size() == 11 && rail.pinned.get(5).equals(SketchWorkspace.SHADING)
+                && rail.shades.size() == 5 && rail.shade.equals(coal), "One remembered slot for five brushes");
+        check(rail.available.size() == 17 && !rail.pinned.contains(mine.id), "Custom tools start in drawer");
+        rail = new SketchWorkspace(library, tools, key -> key.equals(mine.id) ? SketchWorkspace.Place.PINNED
+                : key.equals(coal) ? SketchWorkspace.Place.HIDDEN : SketchWorkspace.defaultPlace(key), coal);
+        check(!rail.available.contains(coal) && rail.pinned.contains(mine.id)
+                && rail.shade.equals(SketchPresets.SHADE.preset.id), "Hidden last shade falls back");
+        check(Arrays.equals(before, library.encode()), "Switching layouts leaves favorites, selection and edits intact");
+        library.remove(coal);
+        rail = new SketchWorkspace(library, tools, key -> SketchWorkspace.Place.DRAWER, coal);
+        check(rail.pinned.isEmpty() && rail.shade == null && !rail.entries.contains(coal), "Empty groups and deleted brushes");
+        System.out.println("PASS: compact sketching rail, remembered shading, pin/drawer/hide and unchanged classic presets");
+    }
+
+    private static void sketchCollection() throws IOException {
+        ToolLibrary library = new ToolLibrary();
+        library.select(ToolSettings.Tool.PENCIL);
+        ToolLibrary.Preset prior = library.add("Fineliner");
+        check(library.installSketchPresets() == 13 && library.presets().size() == 14, "Same name is safe");
+        check(library.current().equals(prior.settings) && library.activeId().equals(prior.id)
+                && library.presets().get(0) == prior, "Installing preserves active tool and order");
+        for (SketchPresets item : SketchPresets.values()) {
+            library.recall(item.preset.id);
+            check(!library.current().adaptive && library.current().equals(item.preset.settings), "Recall " + item.caption);
+        }
+        String id = SketchPresets.FINELINER.preset.id;
+        library.recall(id);
+        ToolSettings fine = library.current();
+        check(fine.isBrush() && fine.head == ToolSettings.Head.ROUND && !fine.limitsPaint(), "Round unlimited fineliner");
+        for (float p : new float[]{0, .05f, .25f, .45f, 1})
+            check(fine.diameter(p, 60, 15) == 2, "Uniform fineliner independent of pressure and tilt");
+        library.edit(fine.size(3).minimum(3));
+        library.moveBefore(id, prior.id);
+        library = ToolLibrary.decode(library.encode());
+        check(library.installSketchPresets() == 0 && library.current().minimum == 3
+                && library.presets().get(0).id.equals(id), "Reinstall keeps changes after restart");
+        library.remove(SketchPresets.DETAIL.preset.id);
+        check(library.installSketchPresets() == 1 && library.activeId().equals(id), "Restore only missing tools");
+        ToolLibrary.Preset plain = library.add();
+        check(library.presetNumber(plain.id) == 1, "Labeled tools do not change dot numbering");
+        ToolLibrary full = new ToolLibrary();
+        for (int i = 0; i < 93; i++) full.add();
+        try { full.installSketchPresets(); throw new AssertionError("Accepted partial collection"); }
+        catch (IllegalStateException expected) { check(full.presets().size() == 93, "No partial install"); }
+        System.out.println("PASS: sketch presets, constant-width fineliner, editing, reordering and reinstall");
+    }
+
     private static void brushPenMigration() throws Exception {
         // Ten tools before the brush pen, eleven before the wet brush pen.
         brushPenMigration(0x54535041, 10); brushPenMigration(0x54535042, 11);
@@ -26,12 +147,12 @@ public final class ToolChecks {
     /** The format before the Lasso stores twelve tools; reading it gives the Lasso its defaults. */
     private static void beforeLasso() throws Exception {
         ToolLibrary library=new ToolLibrary();library.select(ToolSettings.Tool.PENCIL);library.edit(library.current().size(44));library.add("Sketch");
-        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(library.encode()));
+        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(ToolChecks.beforeOpacity(library)));
         java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();java.io.DataOutputStream out=new java.io.DataOutputStream(bytes);
         in.readInt();out.writeInt(0x54535049);byte[] record=new byte[75];
-        for(int i=0;i<26;i++){in.readFully(record);if(i!=12)out.write(record);}
+        for(int i=0;i<27;i++){in.readFully(record);in.skipBytes(3);if(i!=12 && i!=13)out.write(record);}
         out.writeUTF(in.readUTF());int count=in.readInt();out.writeInt(count);
-        for(int i=0;i<count;i++){out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);out.write(record);}
+        for(int i=0;i<count;i++){out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);in.skipBytes(3);out.write(record);}
         check(in.read()==-1,"Pre-lasso fixture consumes every byte");
         ToolLibrary restored=ToolLibrary.decode(bytes.toByteArray());
         check(restored.current().equals(library.current()) && restored.activeId().equals(library.activeId()),"Pre-lasso format keeps the selected favorite");
@@ -41,10 +162,10 @@ public final class ToolChecks {
     /** A format whose records stop after {@code kept} bytes, before the newer oil paint fields. */
     private static void beforeOilField(int version, int kept) throws Exception {
         ToolLibrary library=new ToolLibrary();library.select(ToolSettings.Tool.BRUSH);library.edit(library.current().oilPaint(true).paintLoad(30));library.add("Oil");
-        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(library.encode()));
+        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(ToolChecks.beforeOpacity(library)));
         java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();java.io.DataOutputStream out=new java.io.DataOutputStream(bytes);
-        in.readInt();out.writeInt(version);byte[] record=new byte[kept];int skipped=75-kept;
-        for(int i=0;i<26;i++){in.readFully(record);in.skipBytes(skipped);if(i!=12)out.write(record);}
+        in.readInt();out.writeInt(version);byte[] record=new byte[kept];int skipped=78-kept;
+        for(int i=0;i<27;i++){in.readFully(record);in.skipBytes(skipped);if(i!=12 && i!=13)out.write(record);}
         out.writeUTF(in.readUTF());int count=in.readInt();out.writeInt(count);
         for(int i=0;i<count;i++){out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);in.skipBytes(skipped);out.write(record);}
         check(in.read()==-1,"Paint load format fixture consumes every byte");
@@ -53,13 +174,13 @@ public final class ToolChecks {
     }
     private static void brushPenMigration(int version, int tools) throws Exception {
         ToolLibrary library=new ToolLibrary();library.select(ToolSettings.Tool.AIRBRUSH);library.edit(library.current().strength(72));library.add("Spray");
-        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(library.encode()));
+        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(ToolChecks.beforeOpacity(library)));
         java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();java.io.DataOutputStream out=new java.io.DataOutputStream(bytes);
         // Those formats predate the carry and oil paint fields that end each record.
         in.readInt();out.writeInt(version);byte[] record=new byte[54];
-        for(int i=0;i<26;i++){in.readFully(record);in.skipBytes(21);if(i<tools || i>=13)out.write(record);}
+        for(int i=0;i<27;i++){in.readFully(record);in.skipBytes(24);if(i<tools || i>=14)out.write(record);}
         out.writeUTF(in.readUTF());int count=in.readInt();out.writeInt(count);
-        for(int i=0;i<count;i++){out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);in.skipBytes(21);out.write(record);}
+        for(int i=0;i<count;i++){out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);in.skipBytes(24);out.write(record);}
         check(in.read()==-1,"Previous format fixture consumes every byte");
         ToolLibrary restored=ToolLibrary.decode(bytes.toByteArray());
         check(restored.current().equals(library.current()) && restored.activeId().equals(library.activeId()),"Previous format retains the selected favorite");
@@ -111,13 +232,13 @@ public final class ToolChecks {
     }
     /** Strip the gradient byte and later fields to construct the actual previous 47-byte wire records. */
     private static byte[] beforeGradient(ToolLibrary library) throws Exception {
-        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(library.encode()));
+        java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(ToolChecks.beforeOpacity(library)));
         java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();java.io.DataOutputStream out=new java.io.DataOutputStream(bytes);
         in.readInt();out.writeInt(0x5453503d);byte[] record=new byte[47];
-        for(int i=0;i<26;i++){in.readFully(record);if(i<8 || i>12)out.write(record);in.readUnsignedByte();in.skipBytes(27);}
+        for(int i=0;i<27;i++){in.readFully(record);if(i<8 || i>13)out.write(record);in.readUnsignedByte();in.skipBytes(30);}
         out.writeUTF(in.readUTF());int count=in.readInt();out.writeInt(count);
         for(int i=0;i<count;i++) {
-            out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);out.write(record);in.readUnsignedByte();in.skipBytes(27);
+            out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);out.write(record);in.readUnsignedByte();in.skipBytes(30);
         }
         check(in.read()==-1,"Legacy fixture consumes every record");return bytes.toByteArray();
     }

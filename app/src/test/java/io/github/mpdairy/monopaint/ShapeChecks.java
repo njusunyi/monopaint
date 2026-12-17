@@ -65,12 +65,12 @@ public final class ShapeChecks {
         check(restored.builtin(ToolSettings.Tool.SHAPES).equals(regular),"Regular shape stays independent");
         // Format before Shapes: nine tools and 48-byte settings records.
         library=new ToolLibrary();library.select(ToolSettings.Tool.AIRBRUSH);library.edit(library.current().strength(72));library.add("Spray");
-        DataInputStream in=new DataInputStream(new ByteArrayInputStream(library.encode()));
+        DataInputStream in=new DataInputStream(new ByteArrayInputStream(ToolChecks.beforeOpacity(library)));
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(bytes);
         in.readInt();out.writeInt(0x5453503f);byte[] record=new byte[48];
-        for(int i=0;i<26;i++){in.readFully(record);if(i<9 || i>12)out.write(record);in.skipBytes(27);}
+        for(int i=0;i<27;i++){in.readFully(record);if(i<9 || i>13)out.write(record);in.skipBytes(30);}
         out.writeUTF(in.readUTF());int count=in.readInt();out.writeInt(count);
-        for(int i=0;i<count;i++){out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);out.write(record);in.skipBytes(27);}
+        for(int i=0;i<count;i++){out.writeUTF(in.readUTF());out.writeUTF(in.readUTF());in.readFully(record);out.write(record);in.skipBytes(30);}
         check(in.read()==-1,"Old format fixture consumes every byte");
         restored=ToolLibrary.decode(bytes.toByteArray());
         check(restored.current().equals(library.current()) && restored.activeId().equals(library.activeId()),"Previous version retains selected favorite");

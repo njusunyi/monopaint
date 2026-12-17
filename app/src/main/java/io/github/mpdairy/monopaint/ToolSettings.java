@@ -14,6 +14,7 @@ final class ToolSettings {
     static final int DEFAULT_MINIMUM_LOAD = 5;
     /** How much of the paint beneath it a wet brush pen's opaque stroke covers at first. */
     static final int DEFAULT_COVERAGE = 50;
+    static final int MAX_LIQUIFY_SIZE = 256;
     static final int MAX_FLAT_WIDTH = 256;
     static final int MAX_FLAT_HEIGHT = 20;
     static int sizeLimit(Head head) { return head == Head.FLAT ? MAX_FLAT_WIDTH : 128; }
@@ -41,7 +42,8 @@ final class ToolSettings {
         SHAPES("Shapes", Kind.COLORED),
         BRUSH_PEN("Brush pen", Kind.WATER),
         WET_BRUSH_PEN("Wet brush pen", Kind.FLOWING_WATER),
-        LASSO("Lasso", Kind.SELECTION);
+        LASSO("Lasso", Kind.SELECTION),
+        LIQUIFY("Liquify", Kind.COLORLESS);
 
         final String label;
         /** Brushes share brush heads, wet canvas and transparent paint; they display as one Brush tool. */
@@ -96,6 +98,8 @@ final class ToolSettings {
     final boolean clearWater;
     /** With opaque paint, the share of the paint under it, 0–100, that each wet brush pen stroke covers with its color. */
     final int coverage;
+    final int smoothing, pressureSmoothing, opacity;
+    final boolean adaptive;
     final Gradient gradient;
     final Tool tool;
     final Head head;
@@ -109,15 +113,21 @@ final class ToolSettings {
                 DEFAULT_PRESSURE_RESPONSE, Head.ROUND, 0, 0, DEFAULT_HEAD_THICKNESS, Gradient.LINEAR, Shape.LINE, false, 3, 0, UNLIMITED_PAINT, DEFAULT_LOADING_SPEED, DEFAULT_MINIMUM_LOAD);
     }
     ToolSettings(Tool tool, int minimum, int maximum, int tip, int softness, boolean tilt, int hardness, int tolerance, int strength, int pressureResponse, Head head, int angle, int bristles, int headThickness, Gradient gradient, Shape shape, boolean filled, int outlineWidth, int carry, int paintLoad, int loadingSpeed, int minimumLoad) {
-        this(tool, minimum, maximum, tip, softness, tilt, hardness, tolerance, strength, pressureResponse, head, angle, bristles, headThickness, gradient, shape, filled, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad, false, DEFAULT_COVERAGE);
+        this(tool, minimum, maximum, tip, softness, tilt, hardness, tolerance, strength, pressureResponse, head, angle, bristles, headThickness, gradient, shape, filled, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad, false, DEFAULT_COVERAGE, 0, 0, true, 100);
     }
-    private ToolSettings(Tool tool, int minimum, int maximum, int tip, int softness, boolean tilt, int hardness, int tolerance, int strength, int pressureResponse, Head head, int angle, int bristles, int headThickness, Gradient gradient, Shape shape, boolean filled, int outlineWidth, int carry, int paintLoad, int loadingSpeed, int minimumLoad, boolean clearWater, int coverage) {
+    private ToolSettings(Tool tool, int minimum, int maximum, int tip, int softness, boolean tilt, int hardness, int tolerance, int strength, int pressureResponse, Head head, int angle, int bristles, int headThickness, Gradient gradient, Shape shape, boolean filled, int outlineWidth, int carry, int paintLoad, int loadingSpeed, int minimumLoad, boolean clearWater, int coverage,
+                         int smoothing, int pressureSmoothing, boolean adaptive, int opacity) {
+        if (opacity < 0 || opacity > 100) throw new IllegalArgumentException("Invalid paint opacity");
+        this.opacity = opacity;
+        if (smoothing < 0 || smoothing > 100 || pressureSmoothing < 0 || pressureSmoothing > 100)
+            throw new IllegalArgumentException("Invalid smoothing");
+        this.smoothing = smoothing; this.pressureSmoothing = pressureSmoothing; this.adaptive = adaptive;
         if(shape==null || outlineWidth<1 || outlineWidth>128) throw new IllegalArgumentException("Invalid shape settings");
         this.shape=shape; this.filled=filled; this.outlineWidth=outlineWidth; this.carry=carry; this.paintLoad=paintLoad; this.loadingSpeed=loadingSpeed; this.minimumLoad=minimumLoad;
         this.clearWater = clearWater && tool.flowing; this.coverage = coverage;
         if (coverage < 0 || coverage > 100) throw new IllegalArgumentException("Invalid coverage");
         if (gradient == null || headThickness < 0 || headThickness > 100 || bristles < 0 || bristles > 100 || tool == null || head == null || angle < 0 || angle > 180
-                || (!tool.brush && head != Head.ROUND) || maximum < 2 || maximum > sizeLimit(head) || minimum < 1 || minimum > maximum || tip < 1 || tip > sizeLimit(head)
+                || (!tool.brush && head != Head.ROUND) || maximum < 2 || maximum > (tool == Tool.LIQUIFY ? MAX_LIQUIFY_SIZE : sizeLimit(head)) || minimum < 1 || minimum > maximum || tip < 1 || tip > sizeLimit(head)
                 || softness < 0 || softness > 100 || hardness < 0 || hardness > 100 || tolerance < 0 || tolerance > 100 || carry < 0 || carry > 100 || paintLoad < 1 || paintLoad > UNLIMITED_PAINT || loadingSpeed < 0 || loadingSpeed > 100 || minimumLoad < 0 || minimumLoad > 100 || strength < 0 || strength > 100 || pressureResponse < 0 || pressureResponse > 100)
             throw new IllegalArgumentException("Invalid tool settings");
         this.gradient=gradient; this.tool = tool; this.head = head; this.angle = angle; this.bristles = bristles; this.headThickness = headThickness; this.minimum = minimum; this.maximum = maximum; this.tip = Math.max(minimum,Math.min(tip,maximum));
@@ -129,7 +139,7 @@ final class ToolSettings {
     }
     private ToolSettings(Values v) {
         this(v.tool, v.minimum, v.maximum, v.tip, v.softness, v.tilt, v.hardness, v.tolerance, v.strength, v.pressureResponse,
-                v.head, v.angle, v.bristles, v.headThickness, v.gradient, v.shape, v.filled, v.outlineWidth, v.carry, v.paintLoad, v.loadingSpeed, v.minimumLoad, v.clearWater, v.coverage);
+                v.head, v.angle, v.bristles, v.headThickness, v.gradient, v.shape, v.filled, v.outlineWidth, v.carry, v.paintLoad, v.loadingSpeed, v.minimumLoad, v.clearWater, v.coverage, v.smoothing, v.pressureSmoothing, v.adaptive, v.opacity);
     }
     /** First-install settings; the toolbar's tools were tuned by hand on a Manta. */
     static ToolSettings defaults(Tool tool) {
@@ -142,6 +152,7 @@ final class ToolSettings {
             case BRUSH: return settings.size(90).minimum(1);
             case PENCIL: return settings.size(81);
             case ERASER: return settings.minimum(35);
+            case LIQUIFY: return settings.size(160).strength(35).softness(80).pressureResponse(0);
             case SOFTEN: return settings.size(57).minimum(19);
             case AIRBRUSH: return settings.size(86).minimum(36).softness(88).strength(18);
             case FILL: return settings.gradient(Gradient.FLAT);
@@ -158,8 +169,8 @@ final class ToolSettings {
     /** Mutable copy used to derive a changed, validated settings object. */
     private static final class Values {
         Tool tool; Head head; Gradient gradient; Shape shape;
-        int minimum, maximum, tip, softness, hardness, tolerance, strength, pressureResponse, angle, bristles, headThickness, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad, coverage;
-        boolean tilt, filled, clearWater;
+        int minimum, maximum, tip, softness, hardness, tolerance, strength, pressureResponse, angle, bristles, headThickness, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad, coverage, smoothing, pressureSmoothing, opacity;
+        boolean tilt, filled, clearWater, adaptive;
     }
     private interface Change { void apply(Values values); }
     private ToolSettings with(Change change) {
@@ -170,6 +181,7 @@ final class ToolSettings {
         v.bristles = bristles; v.headThickness = headThickness; v.outlineWidth = outlineWidth;
         v.tilt = tilt; v.filled = filled; v.carry = carry; v.paintLoad = paintLoad; v.loadingSpeed = loadingSpeed; v.minimumLoad = minimumLoad;
         v.clearWater = clearWater; v.coverage = coverage;
+        v.smoothing = smoothing; v.pressureSmoothing = pressureSmoothing; v.adaptive = adaptive; v.opacity = opacity;
         change.apply(v);
         return new ToolSettings(v);
     }
@@ -215,6 +227,10 @@ final class ToolSettings {
     ToolSettings loadingSpeed(int value) { return with(v -> v.loadingSpeed = value); }
     ToolSettings minimumLoad(int value) { return with(v -> v.minimumLoad = value); }
     ToolSettings clearWater(boolean value) { return with(v -> v.clearWater = value); }
+    ToolSettings opacity(int value) { return with(v -> v.opacity = value); }
+    ToolSettings smoothing(int value) { return with(v -> v.smoothing = value); }
+    ToolSettings pressureSmoothing(int value) { return with(v -> v.pressureSmoothing = value); }
+    ToolSettings adaptive(boolean value) { return with(v -> v.adaptive = value); }
     ToolSettings coverage(int value) { return with(v -> v.coverage = value); }
     /** The wet brush pen, unless it lays {@link #clearWater}: it holds the ink it is dipped in or soaks up between strokes. */
     boolean holdsInk() { return tool.flowing && !clearWater; }
@@ -252,6 +268,10 @@ final class ToolSettings {
     private static float travel(float pressure) {
         if(!Float.isFinite(pressure)) pressure=0;
         return Math.max(0,Math.min(1,(pressure-.05f)/.40f));
+    }
+    /** Liquify uses pressure response for strength only. Zero keeps the push constant. */
+    float pushStrength(float pressure) {
+        return strength / 100f * (1 - pressureResponse / 100f * (1 - travel(pressure)));
     }
     float diameter(float pressure) {
         float p=travel(pressure);
@@ -292,7 +312,8 @@ final class ToolSettings {
     @Override public boolean equals(Object other) {
         if (!(other instanceof ToolSettings)) return false;
         ToolSettings s = (ToolSettings)other;
-        return tool == s.tool && minimum == s.minimum && maximum == s.maximum && tip == s.tip && softness == s.softness && tilt == s.tilt && hardness == s.hardness && tolerance == s.tolerance && strength == s.strength && pressureResponse == s.pressureResponse && head == s.head && angle == s.angle && bristles == s.bristles && headThickness == s.headThickness && gradient == s.gradient && shape == s.shape && filled == s.filled && outlineWidth == s.outlineWidth && carry == s.carry && paintLoad == s.paintLoad && loadingSpeed == s.loadingSpeed && minimumLoad == s.minimumLoad && clearWater == s.clearWater && coverage == s.coverage;
+        return tool == s.tool && minimum == s.minimum && maximum == s.maximum && tip == s.tip && softness == s.softness && tilt == s.tilt && hardness == s.hardness && tolerance == s.tolerance && strength == s.strength && pressureResponse == s.pressureResponse && head == s.head && angle == s.angle && bristles == s.bristles && headThickness == s.headThickness && gradient == s.gradient && shape == s.shape && filled == s.filled && outlineWidth == s.outlineWidth && carry == s.carry && paintLoad == s.paintLoad && loadingSpeed == s.loadingSpeed && minimumLoad == s.minimumLoad && clearWater == s.clearWater && coverage == s.coverage
+                && smoothing == s.smoothing && pressureSmoothing == s.pressureSmoothing && adaptive == s.adaptive && opacity == s.opacity;
     }
-    @Override public int hashCode() { return java.util.Objects.hash(tool, minimum, maximum, tip, softness, tilt, hardness, tolerance, strength, pressureResponse, head, angle, bristles, headThickness, gradient, shape, filled, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad, clearWater, coverage); }
+    @Override public int hashCode() { return java.util.Objects.hash(tool, minimum, maximum, tip, softness, tilt, hardness, tolerance, strength, pressureResponse, head, angle, bristles, headThickness, gradient, shape, filled, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad, clearWater, coverage, smoothing, pressureSmoothing, adaptive, opacity); }
 }

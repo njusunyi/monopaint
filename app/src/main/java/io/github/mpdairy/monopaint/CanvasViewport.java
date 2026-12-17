@@ -3,6 +3,13 @@ package io.github.mpdairy.monopaint;
 /** Bounded page magnification and translation in view pixels. */
 final class CanvasViewport {
     float zoom = 1, fitScale = 1, x, y;
+    // The pan and scale stay in normal view coordinates. Reflect only the
+    // last display transform and the finger coordinates that drive navigation.
+    boolean flipped;
+    float normalX(float viewX) { return flipped ? width - viewX : viewX; }
+    float layoutShift(float oldLeft, float oldRight, float newLeft, float newRight) {
+        return flipped ? newRight - oldRight : oldLeft - newLeft;
+    }
     private boolean heldLayout, opening, untouched;
     private float width, height, pageWidth, pageHeight;
 
@@ -20,7 +27,7 @@ final class CanvasViewport {
     /** True once after each reset, for the first layout to choose where the page opens. */
     boolean opening() { boolean first=opening; opening=false; return first; }
     /** Still where the page opened: no pan, zoom or chrome change since the reset. */
-    boolean untouched() { return untouched; }
+    boolean untouched() { return untouched && !flipped; }
     /** Open at 100% rather than fitted, for a page that fits the screen under the bars. */
     void openActualSize(boolean leftHanded) { actualSize(leftHanded); untouched=true; }
     /**
@@ -40,7 +47,7 @@ final class CanvasViewport {
         float next=Math.max(Math.min(1,zoom),Math.min(8/fitScale,zoom*factor));
         heldLayout=next<1; untouched=false;
         float ratio=next/zoom;
-        x=newX-(oldX-x)*ratio; y=newY-(oldY-y)*ratio; zoom=next;
+        x=normalX(newX)-(normalX(oldX)-x)*ratio; y=newY-(oldY-y)*ratio; zoom=next;
         clamp();
     }
     private void clamp() {

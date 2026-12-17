@@ -15,7 +15,8 @@ final class ToolStroke implements DrawingStroke {
     }
     ToolStroke(ToneDocument document, ToolSettings settings, int gray, boolean erasing) {
         this.erasing=erasing;
-        this.document=document; this.settings=settings; this.gray=gray; document.begin();
+        this.document=document; this.settings=settings; this.gray=gray;
+        document.beginPaint(erasing ? 100 : settings.opacity);
     }
     @Override public void sample(float x,float y,float pressure,float tx,float ty) {
         if(!Float.isFinite(x)||!Float.isFinite(y)||!Float.isFinite(pressure)) return;

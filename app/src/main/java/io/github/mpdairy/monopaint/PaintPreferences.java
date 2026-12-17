@@ -61,7 +61,20 @@ final class PaintPreferences {
     void setWetBrushPen(boolean value) { setFlag("wet_brush_pen", value); }
     void setShapeChosen() { setFlag("shape_chosen", true); }
 
-    /** Toolbar entries are tool names plus {@code LAYERS}, {@code ZOOM} and {@code PALETTE}. */
+    boolean triedSketchWorkspace() { return store.contains("sketch_workspace"); }
+    boolean sketchWorkspace() { return flag("sketch_workspace", false); }
+    void setSketchWorkspace(boolean enabled) { setFlag("sketch_workspace", enabled); }
+    String lastShadeTool() { return store.getString("sketch_shade", ""); }
+    void setLastShadeTool(String id) { store.edit().putString("sketch_shade", id).apply(); }
+    SketchWorkspace.Place sketchPlace(String key) {
+        String saved = store.getString("sketch_place_" + key, null);
+        if (saved != null) for (SketchWorkspace.Place place : SketchWorkspace.Place.values())
+            if (place.name().equals(saved)) return place;
+        return SketchWorkspace.defaultPlace(key);
+    }
+    void setSketchPlace(String key, SketchWorkspace.Place place) {
+        store.edit().putString("sketch_place_" + key, place.name()).apply();
+    }
     boolean toolbarItemVisible(String key) { return flag("tool_visible_" + key, true); }
     void setToolbarItemVisible(String key, boolean visible) { setFlag("tool_visible_" + key, visible); }
     /** Saved toolbar order, possibly missing newer entries or containing removed ones. */

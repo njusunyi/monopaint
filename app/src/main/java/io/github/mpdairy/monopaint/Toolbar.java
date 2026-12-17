@@ -24,9 +24,9 @@ final class Toolbar {
     /** Tools offered in the toolbar, in their default order. */
     static final ToolSettings.Tool[] TOOLS = {ToolSettings.Tool.BRUSH, ToolSettings.Tool.BRUSH_PEN, ToolSettings.Tool.PENCIL,
             ToolSettings.Tool.AIRBRUSH, ToolSettings.Tool.FILL, ToolSettings.Tool.SHAPES,
-            ToolSettings.Tool.ERASER, ToolSettings.Tool.SOFTEN, ToolSettings.Tool.LASSO};
+            ToolSettings.Tool.ERASER, ToolSettings.Tool.SOFTEN, ToolSettings.Tool.LASSO, ToolSettings.Tool.LIQUIFY};
     /** Toolbar entries that are not tools. */
-    static final String LAYERS = "LAYERS", ZOOM = "ZOOM", PALETTE = "PALETTE";
+    static final String LAYERS = "LAYERS", ZOOM = "ZOOM", FLIP = "FLIP", PALETTE = "PALETTE";
 
     private final PaintActivity app;
     final ToolRail toolRail;
@@ -36,7 +36,9 @@ final class Toolbar {
     final PresetDragHandler presetDrag = new PresetDragHandler();
     /** Selectable buttons by key: {@code tool:<TOOL>} for built-ins, the preset ID for favorites. */
     final Map<String, ToolButton> selectionButtons = new LinkedHashMap<>();
-    ToolButton layersButton, zoomButton;
+    ToolButton layersButton, zoomButton, flipButton;
+    private ToolButton shadeButton, allButton;
+    SketchWorkspace workspace;
     LinearLayout sidebarPalette;
     final ArrayList<PaletteSwatch> sidebarSwatches = new ArrayList<>();
     /** Progress text for long operations such as fills. */
@@ -68,7 +70,7 @@ final class Toolbar {
     /** The toolbar button a tool shows under: the dry and wet brush pens share the Brush pen's. */
     static ToolSettings.Tool shownAs(ToolSettings.Tool tool) { return tool.water ? ToolSettings.Tool.BRUSH_PEN : tool; }
     /** The tool a toolbar button selects: for the brush pens, the one chosen last, dry at first. */
-    private ToolSettings.Tool chosen(ToolSettings.Tool tool) {
+    ToolSettings.Tool chosen(ToolSettings.Tool tool) {
         return tool != ToolSettings.Tool.BRUSH_PEN ? tool : app.prefs.wetBrushPen() ? ToolSettings.Tool.WET_BRUSH_PEN : tool;
     }
     /** The brush, built-in or favorite, selected most recently, for {@link #returnToBrush}. */
@@ -78,19 +80,20 @@ final class Toolbar {
         ToolLibrary library = library();
         boolean preset = false;
         for (ToolLibrary.Preset each : library.presets()) preset |= each.id.equals(lastBrush);
+        if (workspace != null && !workspace.available.contains(lastBrush)) preset = false;
         if (preset) library.recall(lastBrush); else library.select(ToolSettings.Tool.BRUSH);
         refreshToolSelection(); app.saveToolState();
     }
     boolean shapeChosen() {
         return app.prefs.shapeChosen(!library().builtin(ToolSettings.Tool.SHAPES).equals(ToolSettings.defaults(ToolSettings.Tool.SHAPES)));
     }
-    private boolean isTool(String key) { return !key.equals(LAYERS) && !key.equals(ZOOM) && !key.equals(PALETTE); }
+    private boolean isTool(String key) { return !key.equals(LAYERS) && !key.equals(ZOOM) && !key.equals(FLIP) && !key.equals(PALETTE); }
 
     /** All entries in the saved order, with any new entries appended. */
     ArrayList<String> toolbarOrder() {
         ArrayList<String> defaults = new ArrayList<>(), order = new ArrayList<>();
         for (ToolSettings.Tool tool : TOOLS) defaults.add(tool.name());
-        defaults.add(LAYERS); defaults.add(ZOOM); defaults.add(PALETTE);
+        defaults.add(LAYERS); defaults.add(ZOOM); defaults.add(FLIP); defaults.add(PALETTE);
         for (String key : app.prefs.toolbarOrder()) if (defaults.contains(key) && !order.contains(key)) order.add(key);
         // A newly offered entry joins beside the one it follows by default, not at the end.
         for (int i = 0; i < defaults.size(); i++) if (!order.contains(defaults.get(i)))
@@ -124,19 +127,41 @@ final class Toolbar {
     void rebuildTools() {
         ToolLibrary library = library();
         if (library.activeId().isEmpty() && library.current().isBrush()) library.edit(library.current().asBrush());
-        if (library.activeId().isEmpty() && !toolVisible(library.current().tool)) {
+        workspace = app.prefs.sketchWorkspace()
+                ? new SketchWorkspace(library, TOOLS, app.prefs::sketchPlace, app.prefs.lastShadeTool()) : null;
+        if (workspace != null && !workspace.available.contains(selectedKey()) && !workspace.available.isEmpty()) {
+            chooseKey(workspace.available.get(0));
+        }
+        if (workspace == null && library.activeId().isEmpty() && !toolVisible(library.current().tool)) {
             for (String key : toolbarOrder()) {
                 if (!isTool(key) || !toolVisible(ToolSettings.Tool.valueOf(key))) continue;
                 library.select(ToolSettings.Tool.valueOf(key)); break;
             }
         }
-        layersButton = null; zoomButton = null;
+        layersButton = null; zoomButton = null; flipButton = null;
         sidebarPalette = null; sidebarSwatches.clear();
         toolRail.removeAllViews(); selectionButtons.clear();
+        shadeButton = allButton = null;
+        if (workspace != null) buildSketchTools();
+        else buildClassicTools();
+        app.refreshEraseControl();
+        operationStatus = new TextView(app);
+        operationStatus.setPadding(dp(8), dp(4), dp(4), dp(4));
+        operationStatus.setVisibility(View.GONE);
+        toolRail.addView(operationStatus);
+    }
+
+    void status(String text) {
+        operationStatus.setText(text);
+        operationStatus.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void buildClassicTools() {
         for (String key : toolbarOrder()) {
             if (!app.prefs.toolbarItemVisible(key)) continue;
             if (key.equals(PALETTE)) addSidebarPalette();
             else if (key.equals(ZOOM)) addZoom();
+            else if (key.equals(FLIP)) addFlip();
             else if (key.equals(LAYERS)) addLayers();
             else addTool(ToolSettings.Tool.valueOf(key));
         }
@@ -145,15 +170,103 @@ final class Toolbar {
         dividerParams.gravity = landscape ? Gravity.CENTER_VERTICAL : Gravity.CENTER_HORIZONTAL;
         dividerParams.setMargins(dp(landscape ? 10 : 0), dp(landscape ? 0 : 10), dp(landscape ? 10 : 0), dp(landscape ? 0 : 10));
         toolRail.addView(new ToolRail.Divider(app, landscape), dividerParams);
-        for (ToolLibrary.Preset preset : library.presets()) addPreset(preset);
-        app.refreshEraseControl();
-        operationStatus = new TextView(app); operationStatus.setPadding(dp(8), dp(4), dp(4), dp(4)); toolRail.addView(operationStatus);
+        for (ToolLibrary.Preset preset : library().presets()) addPreset(preset);
+    }
+
+    private void addFlip() {
+        flipButton = railButton("Flip canvas", R.drawable.ic_flip, () -> app.pad.flipCanvas());
+        flipButton.selectionOutline = true;
+        refreshFlip();
+    }
+
+    private void buildSketchTools() {
+        for (String key : workspace.pinned) {
+            if (key.equals(SketchWorkspace.SHADING)) addShading();
+            else if (key.startsWith("tool:")) addTool(ToolSettings.Tool.valueOf(key.substring(5)));
+            else addPreset(library().find(key));
+        }
+        addLayers(); addFlip(); addZoom();
+        allButton = railButton("All tools", R.drawable.ic_all_tools, () -> new ToolDrawer(app, allButton, false).show());
+        allButton.caption = "All"; allButton.iconHalf = 14;
+        allButton.selectionOutline = true; markActive(allButton, false);
+        allButton.setOnLongClickListener(v -> {
+            if (!app.busy() && !library().current().tool.selects) {
+                app.pad.finishStroke(); app.showToolSettings();
+            }
+            return true;
+        });
+        refreshGroups();
+    }
+
+    private void addShading() {
+        shadeButton = railButton("Shading", R.drawable.ic_pencil, () -> {
+            if (workspace.shades.contains(selectedKey())) new ToolDrawer(app, shadeButton, true).show();
+            else choose(workspace.shade, false);
+        });
+        shadeButton.iconHalf = 14; shadeButton.iconOffset = -4;
+        shadeButton.settingsArrow = app.getDrawable(R.drawable.ic_chevron);
+        shadeButton.selectionOutline = true; markActive(shadeButton, false);
+        shadeButton.setOnLongClickListener(v -> {
+            if (!app.busy()) { app.pad.finishStroke(); choose(workspace.shade, true); }
+            return true;
+        });
+    }
+
+    private void refreshGroups() {
+        if (workspace == null) return;
+        String selected = selectedKey();
+        boolean shading = workspace.shades.contains(selected);
+        if (shadeButton != null) {
+            if (shading && !selected.equals(workspace.shade)) {
+                workspace.shade = selected;
+                app.prefs.setLastShadeTool(selected);
+            }
+            ToolLibrary.Preset preset = library().find(workspace.shade);
+            String caption = SketchPresets.caption(preset.id);
+            if (!caption.equals(shadeButton.caption)) {
+                shadeButton.caption = caption;
+                shadeButton.invalidate();
+            }
+            shadeButton.iconOnly(ToolIcons.of(preset.settings));
+            shadeButton.setContentDescription("Shading, " + preset.name + ". Tap again for brushes. Hold for settings.");
+            shadeButton.mark(shading);
+        }
+        boolean inDrawer = !shading && !selectionButtons.containsKey(selected);
+        allButton.iconOnly(inDrawer ? ToolIcons.of(library().current()) : R.drawable.ic_all_tools);
+        allButton.setContentDescription(inDrawer ? "All tools, selected " + toolName(selected) : "All tools");
+        allButton.mark(inDrawer);
+    }
+
+    View toolAnchor() {
+        ToolButton anchor = selectionButtons.get(selectedKey());
+        if (anchor != null) return anchor;
+        if (workspace == null) return toolRail;
+        return workspace.shades.contains(selectedKey()) ? shadeButton : allButton;
+    }
+
+    ToolSettings toolSettings(String key) {
+        return key.startsWith("tool:") ? library().builtin(chosen(ToolSettings.Tool.valueOf(key.substring(5))))
+                : library().find(key).settings;
+    }
+    String toolName(String key) {
+        return key.startsWith("tool:") ? ToolSettings.Tool.valueOf(key.substring(5)).label : library().find(key).name;
+    }
+    private void chooseKey(String key) {
+        if (key.startsWith("tool:")) library().select(chosen(ToolSettings.Tool.valueOf(key.substring(5))));
+        else library().recall(key);
+    }
+    void choose(String key, boolean settings) {
+        app.setPickingShade(false);
+        chooseKey(key); refreshToolSelection(); app.saveToolState();
+        if ((settings || key.equals("tool:SHAPES") && !shapeChosen()) && !library().current().tool.selects)
+            app.showToolSettings();
     }
     private ToolButton railButton(String title, int icon, Runnable action) {
         ToolButton button = app.iconButton(title, icon, action);
         button.iconHalf = 18;
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(60), dp(60));
-        params.gravity = Gravity.CENTER_HORIZONTAL; params.setMargins(dp(2), dp(2), dp(2), dp(2));
+        int gap = workspace == null ? dp(2) : dp(1);
+        params.gravity = Gravity.CENTER; params.setMargins(gap, gap, gap, gap);
         toolRail.addView(button, params);
         return button;
     }
@@ -207,11 +320,14 @@ final class Toolbar {
             library().recall(preset.id); refreshToolSelection(); app.saveToolState();
         });
         button.presetId = preset.id;
+        button.caption = SketchPresets.caption(preset.id);
+        if (button.caption != null) button.iconHalf = 14;
         presentTool(button, preset.settings, preset);
         button.setOnLongClickListener(v -> {
             if (!app.busy()) {
                 app.setPickingShade(false); app.pad.finishStroke();
-                v.startDragAndDrop(null, app.turnedShadow(v), v, 0);
+                if (workspace != null) choose(preset.id, true);
+                else v.startDragAndDrop(null, app.turnedShadow(v), v, 0);
             }
             return true;
         });
@@ -230,6 +346,7 @@ final class Toolbar {
             ToolButton button = selectionButtons.get(preset.id);
             if (button != null) presentTool(button, preset.settings, preset);
         }
+        refreshGroups();
         String selected = selectedKey();
         if (library().current().isBrush()) lastBrush = selected;
         for (Map.Entry<String, ToolButton> entry : selectionButtons.entrySet())
@@ -241,6 +358,16 @@ final class Toolbar {
         if (preset == null) {
             button.setContentDescription(unchosenShapes ? "Shapes. Tap to choose a shape."
                     : settings.asBrush().description() + ". Tap to select; tap again for settings.");
+            return;
+        }
+        if (workspace != null) {
+            button.setContentDescription(preset.name + ". Tap again or hold for settings.");
+            if (button.caption == null) { button.presetNumber = library().presetNumber(preset.id); button.invalidate(); }
+            return;
+        }
+        if (button.caption != null) {
+            button.setContentDescription(preset.name + ", " + settings.description()
+                    + ". Tap to select; tap again for settings. Hold and drag to reorder.");
             return;
         }
         int number = library().presetNumber(preset.id);
@@ -255,6 +382,12 @@ final class Toolbar {
         button.setSelected(selected);
     }
 
+    void refreshFlip() {
+        if (flipButton == null) return;
+        boolean flipped = app.pad != null && app.pad.viewport.flipped;
+        flipButton.setContentDescription(flipped ? "Restore canvas view" : "Flip canvas horizontally");
+        flipButton.mark(flipped);
+    }
     void refreshZoom() {
         if (zoomButton == null) return;
         String caption = (app.pad == null ? 100 : app.pad.viewport.percent()) + "%";
@@ -309,7 +442,7 @@ final class Toolbar {
         addSidebarSwatches(app.prefs.paletteShades());
     }
     /** The palette icon, which anchors the palette editor. */
-    View paletteAnchor() { return sidebarPalette.getChildAt(0); }
+    View paletteAnchor() { return sidebarPalette == null ? allButton : sidebarPalette.getChildAt(0); }
     private void addSidebarSwatches(List<Integer> shades) {
         boolean landscape = landscape();
         sidebarSwatches.clear();

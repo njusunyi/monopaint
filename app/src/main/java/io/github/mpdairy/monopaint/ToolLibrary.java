@@ -51,8 +51,23 @@ final class ToolLibrary {
     }
     // Keep the legacy name field for compatible storage and accessible tool labels.
     Preset add() { return add(current.description()); }
+    /** Append missing tools only. The active tool and existing favorites stay exactly as they were. */
+    int installSketchPresets() {
+        ArrayList<Preset> missing = new ArrayList<>();
+        for (SketchPresets item : SketchPresets.values()) {
+            boolean present = false;
+            for (Preset saved : presets) if (saved.id.equals(item.preset.id)) { present = true; break; }
+            if (!present) missing.add(item.preset);
+        }
+        if (presets.size() + missing.size() > MAX_PRESETS)
+            throw new IllegalStateException("Make room for " + missing.size() + " more custom tools first.");
+        presets.addAll(missing);
+        return missing.size();
+    }
+
+    private static final int MAX_PRESETS = 100;
     Preset add(String name) {
-        if (presets.size() >= 100) throw new IllegalStateException("The Custom list is full (100 presets)");
+        if (presets.size() >= MAX_PRESETS) throw new IllegalStateException("The Custom list is full (100 presets)");
         Preset preset = new Preset(UUID.randomUUID().toString(), validName(name), current);
         presets.add(preset); activeId = preset.id; return preset;
     }
@@ -68,7 +83,7 @@ final class ToolLibrary {
         int number = 0;
         for (Preset preset : presets) {
             ToolSettings candidate = preset.settings.asBrush();
-            if (candidate.tool == type.tool && candidate.head == type.head
+            if (SketchPresets.caption(preset.id) == null && candidate.tool == type.tool && candidate.head == type.head
                     && (type.tool != ToolSettings.Tool.SHAPES || candidate.shape == type.shape)
                     && (type.tool != ToolSettings.Tool.FILL || candidate.gradient == type.gradient)) number++;
             if (preset.id.equals(id)) return number;
@@ -85,7 +100,7 @@ final class ToolLibrary {
         presets.remove(moved);
         presets.add(before == null ? presets.size() : presets.indexOf(before), moved);
     }
-    private Preset find(String id) {
+    Preset find(String id) {
         for (Preset preset : presets) if (preset.id.equals(id)) return preset;
         throw new IllegalArgumentException("Preset no longer exists");
     }
@@ -95,7 +110,7 @@ final class ToolLibrary {
         return trimmed;
     }
     /** Current preset format. When appending a tool, bump this and extend {@link #toolCount}; when appending a field, bump this and read it from the new version. */
-    private static final int FORMAT = 0x5453504a;
+    private static final int FORMAT = 0x5453504d;
     byte[] encode() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(); DataOutputStream out = new DataOutputStream(bytes);
         out.writeInt(FORMAT);
@@ -130,7 +145,7 @@ final class ToolLibrary {
                     throw new IOException("Inconsistent brush head settings");
             }
             library.current = read(in, version); String active = in.readUTF(); int count = in.readInt();
-            if (count < 0 || count > 100) throw new IOException("Invalid preset count");
+            if (count < 0 || count > MAX_PRESETS) throw new IOException("Invalid preset count");
             java.util.HashSet<String> ids = new java.util.HashSet<>();
             for (int i = 0; i < count; i++) {
                 String id = in.readUTF(), name = validName(in.readUTF());
@@ -146,7 +161,7 @@ final class ToolLibrary {
     }
     /** Tools are appended over time; each format version knows how many it stores. */
     private static int toolCount(int version) {
-        return version >= 0x5453504a ? 13 : version >= 0x54535043 ? 12 : version >= 0x54535042 ? 11 : version >= 0x54535040 ? 10 : version >= 0x5453503f ? 9 : version >= 0x5453503b ? 8
+        return version >= 0x5453504c ? 14 : version >= 0x5453504a ? 13 : version >= 0x54535043 ? 12 : version >= 0x54535042 ? 11 : version >= 0x54535040 ? 10 : version >= 0x5453503f ? 9 : version >= 0x5453503b ? 8
                 : version >= 0x5453503a ? 7 : version >= 0x54535037 ? 6 : 5;
     }
     private static void write(DataOutputStream out, ToolSettings settings) throws IOException {
@@ -161,6 +176,10 @@ final class ToolLibrary {
         // now keeps its clear water choice here, so older presets read it as holding ink.
         out.writeBoolean(settings.clearWater);
         out.writeInt(settings.coverage);
+        out.writeByte(settings.smoothing);
+        out.writeByte(settings.pressureSmoothing);
+        out.writeBoolean(settings.adaptive);
+        out.writeByte(settings.opacity);
     }
     private static ToolSettings read(DataInputStream in, int version) throws IOException {
         int tool = in.readUnsignedByte();
@@ -196,7 +215,11 @@ final class ToolLibrary {
         // Earlier builds ignored Flat's stored thickness and always drew 1px.
         // Preserve that appearance until the user changes the new height slider.
         if (version < 0x5453503d && head == ToolSettings.Head.FLAT.ordinal()) headThickness=0;
-        return new ToolSettings(ToolSettings.Tool.values()[tool], minimum, maximum, tip, softness, tilt, hardness, tolerance, strength, pressureResponse, ToolSettings.Head.values()[head], angle, bristles, headThickness, ToolSettings.Gradient.values()[gradient], ToolSettings.Shape.values()[shape], filled, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad).clearWater(clearWater).coverage(coverage).automaticHead();
+        ToolSettings settings = new ToolSettings(ToolSettings.Tool.values()[tool], minimum, maximum, tip, softness, tilt, hardness, tolerance, strength, pressureResponse, ToolSettings.Head.values()[head], angle, bristles, headThickness, ToolSettings.Gradient.values()[gradient], ToolSettings.Shape.values()[shape], filled, outlineWidth, carry, paintLoad, loadingSpeed, minimumLoad).clearWater(clearWater).coverage(coverage).automaticHead();
+        if (version >= 0x5453504b)
+            settings = settings.smoothing(in.readUnsignedByte()).pressureSmoothing(in.readUnsignedByte()).adaptive(in.readBoolean());
+        if (version >= 0x5453504d) settings = settings.opacity(in.readUnsignedByte());
+        return settings;
     }
     static final class Preset {
         final String id, name; final ToolSettings settings;
